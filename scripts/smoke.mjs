@@ -5,6 +5,11 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 
 assert.ok(
+  require('../package.json').keywords?.includes('typescript'),
+  'missing npm keyword: typescript',
+);
+
+assert.ok(
   existsSync(new URL('../dist/cjs/index.d.ts', import.meta.url)),
   'missing dist/cjs/index.d.ts',
 );
