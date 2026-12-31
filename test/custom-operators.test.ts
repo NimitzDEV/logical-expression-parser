@@ -54,16 +54,16 @@ test('custom binary operator (XOR ^) with intermediate precedence', () => {
   assert.equal(parser.parse('C ^ C', checker), false);
 });
 
-test('right-associative binary operator (Implication ->)', () => {
-  const impliesOp: CustomBinaryOperator = {
-    kind: 'binary',
-    symbol: '->',
-    precedence: 5, // looser than OR (10)
-    associativity: 'right',
-    evaluate: (left, right) => (!left ? true : right()),
-    evaluateAsync: async (left, right) => (!left ? true : await right()),
-  };
+const impliesOp: CustomBinaryOperator = {
+  kind: 'binary',
+  symbol: '->',
+  precedence: 5, // looser than OR (10)
+  associativity: 'right',
+  evaluate: (left, right) => (!left ? true : right()),
+  evaluateAsync: async (left, right) => (!left ? true : await right()),
+};
 
+test('right-associative binary operator (Implication ->)', () => {
   const parser = createParser({ customOperators: [impliesOp] });
 
   // Right-associative: A -> B -> C => A -> (B -> C)
@@ -89,6 +89,77 @@ test('right-associative binary operator (Implication ->)', () => {
   seen.length = 0;
   assert.equal(parser.parse('A_FALSE -> (B & C)', checker), true);
   assert.deepEqual(seen, ['A_FALSE']);
+});
+
+test('partial symbols remain literal text unless the full operator matches', () => {
+  const parser = createParser({ customOperators: [impliesOp] });
+
+  for (const [expression, left, right] of [
+    ['-a -> b', '-a', 'b'],
+    ['foo-bar -> baz', 'foo-bar', 'baz'],
+    ['a-->b>c', 'a-', 'b>c'],
+    ['a->-', 'a', '-'],
+  ] as const) {
+    assert.deepEqual(parser.parseAst(expression), {
+      type: 'custom_binary',
+      operator: '->',
+      left: { type: 'literal', value: left },
+      right: { type: 'literal', value: right },
+    });
+  }
+
+  assert.equal(parser.parse('-ADMIN', token => token === 'ADMIN'), false);
+  assert.deepEqual(parser.parseAst('a>b'), { type: 'literal', value: 'a>b' });
+  assert.throws(() => parser.parseAst('a - -> b'), {
+    name: 'SyntaxError',
+    offset: 2,
+  });
+  assert.throws(() => parser.parseAst('a->->b'), {
+    name: 'SyntaxError',
+    offset: 3,
+  });
+});
+
+test('a longer symbol takes precedence over a registered single-character prefix', () => {
+  const parser = createParser({
+    customOperators: [
+      { kind: 'prefix', symbol: '-', evaluate: operand => !operand },
+      impliesOp,
+    ],
+  });
+
+  assert.deepEqual(parser.parseAst('-a->-b'), {
+    type: 'custom_binary',
+    operator: '->',
+    left: {
+      type: 'custom_unary',
+      operator: '-',
+      operand: { type: 'literal', value: 'a' },
+    },
+    right: {
+      type: 'custom_unary',
+      operator: '-',
+      operand: { type: 'literal', value: 'b' },
+    },
+  });
+});
+
+test('only complete repeated, overlapping and escaped symbols split literals', async () => {
+  for (const [symbol, left, right] of [
+    ['==', 'a=b', 'c='],
+    ['=>', 'a=', '>b'],
+    ['<->', 'a<-', '>b'],
+    ['.*', 'a.b', '*c'],
+    ['A>', 'DATA', 'A'],
+  ] as const) {
+    const parser = createParser({ customOperators: [{ ...impliesOp, symbol }] });
+    const seen: string[] = [];
+    await parser.parseAsync(`${left}${symbol}${right}`, async token => {
+      seen.push(token);
+      return true;
+    });
+    assert.deepEqual(seen, [left, right], symbol);
+  }
 });
 
 test('word operators (e.g. XOR, NAND) with word boundary safety', () => {
