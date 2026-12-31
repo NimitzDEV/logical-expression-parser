@@ -120,6 +120,8 @@ const allowed = parser.parse('ADMIN ^ (USER -> BETA)', checker);
 - `&` (AND): `20`
 - `!` (NOT): `30`
 
+Only complete symbol operators split literals. For example, with `->` registered but not `-`, `foo-bar->baz` has the literals `foo-bar` and `baz`.
+
 Word operators (e.g. `XOR`, `NAND`) are also supported with word-boundary safety (they won't split literals like `XOR_GATE`).
 
 ## Types

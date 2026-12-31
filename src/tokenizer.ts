@@ -69,8 +69,8 @@ export const compileTokenizer = (
 
   const customSymbolSet = new Set<string>();
   const wordOps: string[] = [];
-  const symOps: string[] = [];
-  const nonWordChars = new Set<string>(['(', ')', '!', '&', '|']);
+  const multiCharSymbols: string[] = [];
+  let delimiters = '()!&|';
 
   // Sort by length descending so longer operators match before prefixes (e.g. '->' before '-')
   const sortedOperators = [...customOperators].sort(
@@ -80,30 +80,28 @@ export const compileTokenizer = (
   for (const op of sortedOperators) {
     customSymbolSet.add(op.symbol);
     if (/^\w+$/.test(op.symbol)) {
-      wordOps.push(escapeRegex(op.symbol));
+      wordOps.push(`\\b${op.symbol}\\b`);
+    } else if (op.symbol.length === 1) {
+      delimiters += op.symbol;
     } else {
-      symOps.push(escapeRegex(op.symbol));
-      for (const char of op.symbol) {
-        nonWordChars.add(char);
-      }
+      multiCharSymbols.push(escapeRegex(op.symbol));
     }
   }
 
-  // Built-in operators
-  for (const builtin of ['!', '&', '|']) {
-    symOps.push(escapeRegex(builtin));
-  }
-  symOps.sort((a, b) => b.length - a.length);
-
-  const opPatterns: string[] = [];
-  if (wordOps.length > 0) {
-    opPatterns.push(...wordOps.map(w => `\\b${w}\\b`));
-  }
-  opPatterns.push(...symOps);
-
-  const excludedClass = escapeCharClass([...nonWordChars].join(''));
+  const delimiterClass = escapeCharClass(delimiters);
+  const literalChar = `[^\\s${delimiterClass}]`;
+  // Only a complete symbol ends a literal: '-' in 'foo-bar' is not '->'.
+  const literalPattern = multiCharSymbols.length
+    ? `(?:(?!${multiCharSymbols.join('|')})${literalChar})+`
+    : `${literalChar}+`;
   const dynamicPattern = new RegExp(
-    `\\s+|[()]|${opPatterns.join('|')}|[^\\s${excludedClass}]+`,
+    [
+      '\\s+',
+      ...wordOps,
+      ...multiCharSymbols,
+      `[${delimiterClass}]`,
+      literalPattern,
+    ].join('|'),
     'gu',
   );
 
